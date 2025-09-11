@@ -9,19 +9,11 @@ import { ProductInfoSection } from "./form/ProductInfoSection";
 import { PackageDetailsSection } from "./form/PackageDetailsSection";
 import { ThemeColorSection } from "./form/ThemeColorSection";
 import { VariationsSection } from "./form/VariationsSection";
+import PromptPreview from "./PromptPreview";
+import AdvancedSettings, { type AdvancedSettings as AdvancedSettingsType } from "./AdvancedSettings";
+import StylePresets from "./StylePresets";
 import axios from "axios";
-type FormData = {
-  brandName: string;
-  productName: string;
-  productSubtitle: string;
-  productDescription: string;
-  packageType: string;
-  productStyle: string;
-  theme: string;
-  color: string;
-  illustrationDescription: string;
-  variations: string;
-};
+import { type PackageFormData } from "@/lib/promptEngineering";
 
 type DashBoardFormProps = {
   onStartGenerating: (state: boolean) => void;
@@ -32,7 +24,7 @@ export default function DashBoardForm({
   onStartGenerating,
   onImagesGenerated,
 }: DashBoardFormProps) {
-  const [formData, setFormData] = useState<FormData>({
+  const [formData, setFormData] = useState<PackageFormData>({
     brandName: "",
     productName: "",
     productSubtitle: "",
@@ -45,8 +37,39 @@ export default function DashBoardForm({
     variations: "1N",
   });
 
-  const handleFormChange = (field: keyof FormData, value: string) => {
+  const [customPrompt, setCustomPrompt] = useState<string>("");
+  const [advancedSettings, setAdvancedSettings] = useState<AdvancedSettingsType>({
+    model: "runware:100@1",
+    aspectRatio: "1:1",
+    quality: "standard",
+    creativity: 7,
+    styleStrength: 8,
+    imageCount: 1
+  });
+
+  const handleFormChange = (field: keyof PackageFormData, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
+  };
+
+  const handlePromptUpdate = (prompt: string) => {
+    setCustomPrompt(prompt);
+  };
+
+  const handleAdvancedSettingsChange = (settings: AdvancedSettingsType) => {
+    setAdvancedSettings(settings);
+  };
+
+  const handleStylePresetSelect = (preset: any) => {
+    // Update form data with preset values
+    setFormData(prev => ({
+      ...prev,
+      productStyle: preset.style,
+      theme: preset.theme,
+      color: preset.color,
+      illustrationDescription: prev.illustrationDescription 
+        ? `${prev.illustrationDescription}, ${preset.promptAdditions}`
+        : preset.promptAdditions
+    }));
   };
 
   return (
@@ -60,6 +83,11 @@ export default function DashBoardForm({
       />
 
       <Separator />
+
+      <StylePresets 
+        onPresetSelect={handleStylePresetSelect}
+        currentStyle={formData.productStyle}
+      />
 
       <PackageDetailsSection
         packageType={formData.packageType}
@@ -91,14 +119,34 @@ export default function DashBoardForm({
         onSelect={(value) => handleFormChange("variations", value)}
       />
 
+      <PromptPreview 
+        formData={formData}
+        onPromptUpdate={handlePromptUpdate}
+      />
+
+      <AdvancedSettings 
+        onSettingsChange={handleAdvancedSettingsChange}
+      />
+
       <Button
         className='bg-buttoncolor'
         onClick={async () => {
           onStartGenerating(true);
-          const response = await axios.post("/api/generate", formData);
-          // Assume response.data is the array of image objects
-          onImagesGenerated(response.data.slice(0, 4));
-          onStartGenerating(false);
+          try {
+            const requestData = {
+              ...formData,
+              customPrompt,
+              advancedSettings
+            };
+            const response = await axios.post("/api/generate", requestData);
+            // Assume response.data is the array of image objects
+            onImagesGenerated(response.data.slice(0, 4));
+          } catch (error) {
+            console.error("Error generating images:", error);
+            // Handle error - maybe show a toast or alert
+          } finally {
+            onStartGenerating(false);
+          }
         }}
       >
         <div className='flex items-center gap-2 text-white'>

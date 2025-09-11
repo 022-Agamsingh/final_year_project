@@ -1,58 +1,83 @@
 import { NextResponse, NextRequest } from "next/server";
 import { Runware } from "@runware/sdk-js";
-type FormData = {
-  brandName: string;
-  productName: string;
-  productSubtitle: string;
-  productDescription: string;
-  packageType: string;
-  productStyle: string;
-  theme: string;
-  color: string;
-  illustrationDescription: string;
-  variations: string;
-};
+import { 
+  generateAdvancedPrompt, 
+  generateNegativePrompt, 
+  validateAndEnhancePrompt,
+  getStyleSpecificParameters,
+  type PackageFormData 
+} from "@/lib/promptEngineering";
 
 export const POST = async (req: NextRequest) => {
-  const formData: FormData = await req.json();
-  console.log(formData);
+  const requestData = await req.json();
+  const { customPrompt, advancedSettings, ...formData } = requestData;
+  
+  console.log("Received form data:", formData);
+  console.log("Custom prompt:", customPrompt);
+  console.log("Advanced settings:", advancedSettings);
+  
   const runware = new Runware({
     apiKey: process.env.RUNWARE_API_KEY ?? "",
   });
-  const prompt = `
-  Create a packaging design concept based on the following product information:
 
-  Brand Name: ${formData.brandName || "N/A"}
-  Product Name: ${formData.productName || "N/A"}
-  Product Subtitle: ${formData.productSubtitle || "N/A"}
-  Product Description: ${formData.productDescription || "N/A"}
-  Package Type: ${formData.packageType} (e.g., box, bottle, pouch)
-  Product Style: ${formData.productStyle} (e.g., minimal, rustic, modern)
-  Theme: ${formData.theme} (e.g., rich, elegant, playful)
-  Color: $formData.{color} (Hex code)
-  Illustration Description: ${
-    formData.illustrationDescription || "N/A"
-  } (Describe any desired illustrations)
+  // Use custom prompt if provided, otherwise generate advanced prompt
+  let finalPrompt: string;
+  if (customPrompt && customPrompt.trim()) {
+    finalPrompt = customPrompt;
+  } else {
+    const basePrompt = generateAdvancedPrompt(formData);
+    finalPrompt = validateAndEnhancePrompt(basePrompt);
+  }
 
-  Consider the target audience and create a visually appealing and informative design.  Provide a detailed description of the packaging, including:
+  const negativePrompt = generateNegativePrompt();
 
-  * **Overall appearance:** Describe the shape, size, and general aesthetic.
-  * **Color scheme:** Explain how the color is used and its impact.
-  * **Typography:** Suggest font styles and sizes for the product name, brand name, and other text.
-  * **Graphics/Illustrations:** Describe any visuals and their placement.
-  * **Material:** Suggest suitable packaging material.
-  * **Layout:** Describe the arrangement of elements on the packaging.
-  * **Special features (if any):**  e.g., embossing, spot UV coating.
+  console.log("Final prompt:", finalPrompt);
+  console.log("Negative prompt:", negativePrompt);
 
-  If the illustration description is provided, incorporate those details into the design.  If not, suggest relevant visuals that would complement the product.  Focus on creating a concept that effectively communicates the product's value and appeals to the target market.  Be creative and detailed in your description.  Avoid generating actual images; focus on the descriptive concept.
-  `;
-  const response = await runware.requestImages({
-    positivePrompt: prompt,
-    model: "runware:100@1",
-    width: 256,
-    height: 256,
-    numberResults: formData.variations === "1N" ? 1 : 4,
-  });
-  console.log(response);
-  return NextResponse.json(response);
+  // Calculate dimensions based on aspect ratio
+  const getDimensions = (aspectRatio: string, quality: string) => {
+    const baseSize = quality === "high" ? 768 : quality === "ultra" ? 1024 : 512;
+    
+    switch (aspectRatio) {
+      case "1:1":
+        return { width: baseSize, height: baseSize };
+      case "4:3":
+        return { width: Math.round(baseSize * 1.33), height: baseSize };
+      case "3:4":
+        return { width: baseSize, height: Math.round(baseSize * 1.33) };
+      case "16:9":
+        return { width: Math.round(baseSize * 1.78), height: baseSize };
+      case "9:16":
+        return { width: baseSize, height: Math.round(baseSize * 1.78) };
+      default:
+        return { width: baseSize, height: baseSize };
+    }
+  };
+
+  const dimensions = getDimensions(
+    advancedSettings?.aspectRatio || "1:1",
+    advancedSettings?.quality || "standard"
+  );
+
+  try {
+    const response = await runware.requestImages({
+      positivePrompt: finalPrompt,
+      negativePrompt: negativePrompt,
+      model: advancedSettings?.model || "runware:100@1",
+      width: dimensions.width,
+      height: dimensions.height,
+      numberResults: formData.variations === "1N" ? 1 : 4,
+      // Add seed for reproducibility if needed
+      seed: Math.floor(Math.random() * 1000000),
+    });
+    
+    console.log("Runware response:", response);
+    return NextResponse.json(response);
+  } catch (error) {
+    console.error("Error generating images:", error);
+    return NextResponse.json(
+      { error: "Failed to generate images", details: error }, 
+      { status: 500 }
+    );
+  }
 };
