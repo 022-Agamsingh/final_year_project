@@ -1,4 +1,28 @@
-// lib/promptEngineering.ts
+
+
+export interface SustainabilityParameters {
+  wasteClassification: {
+    wetWasteMark: boolean;
+    dryWasteMark: boolean;
+    hazardousWasteMark: boolean;
+    compostableCertification: boolean;
+    resinCode: string;
+  };
+  reusability: {
+    useCycles: number;
+    hasRefillMechanism: boolean;
+    washableSurface: boolean;
+    depositReturnScheme: boolean;
+  };
+  ecoComposition: {
+    recycledContentPercentage: number;
+    monomaterialDesign: boolean;
+    noBPA: boolean;
+    noPFAS: boolean;
+    bioBased: boolean;
+    lightweighting: boolean;
+  };
+}
 
 export interface PackageFormData {
   brandName: string;
@@ -11,9 +35,12 @@ export interface PackageFormData {
   color: string;
   illustrationDescription: string;
   variations: string;
+  sustainability?: SustainabilityParameters;
+  researchModelId?: string;
+  researchPhase?: string;
 }
 
-// Style-specific prompt templates
+
 const STYLE_TEMPLATES = {
   minimal: {
     prefix: "Clean, minimalist packaging design with",
@@ -81,6 +108,56 @@ const PACKAGE_SPECIFICATIONS = {
   }
 };
 
+// Function to generate sustainability-specific prompt sections
+function generateSustainabilityPrompt(sustainability: SustainabilityParameters): string {
+  const sections: string[] = [];
+
+  // Waste Classification section
+  const wasteMarks: string[] = [];
+  if (sustainability.wasteClassification.wetWasteMark) wasteMarks.push("wet waste segregation marking (green ring)");
+  if (sustainability.wasteClassification.dryWasteMark) wasteMarks.push("dry waste segregation marking (blue ring)");
+  if (sustainability.wasteClassification.hazardousWasteMark) wasteMarks.push("hazardous waste marking (red ring) - CPCB compliant");
+
+  if (wasteMarks.length > 0 || sustainability.wasteClassification.compostableCertification || sustainability.wasteClassification.resinCode) {
+    sections.push(`
+SUSTAINABILITY & WASTE CLASSIFICATION:
+${wasteMarks.map(mark => `- Include ${mark}`).join('\n')}
+${sustainability.wasteClassification.compostableCertification ? '- Display compostable certification logo (BIS IS 17088 certified)' : ''}
+${sustainability.wasteClassification.resinCode ? `- Display resin code #${sustainability.wasteClassification.resinCode} (ISO 1043 plastic recycling symbol)` : ''}
+${wasteMarks.length > 0 || sustainability.wasteClassification.compostableCertification ? '- All labels positioned prominently and legibly, compliant with India\'s Plastic Waste Management Rules' : ''}`);
+  }
+
+  // Reusability section
+  if (sustainability.reusability.useCycles > 1 || sustainability.reusability.hasRefillMechanism ||
+    sustainability.reusability.washableSurface || sustainability.reusability.depositReturnScheme) {
+    sections.push(`
+REUSABILITY & REFILLABILITY:
+- Design must support minimum ${sustainability.reusability.useCycles} use cycles with durable construction
+${sustainability.reusability.hasRefillMechanism ? '- Refill mechanism visible (opening/closure system designed for easy reuse)' : ''}
+${sustainability.reusability.washableSurface ? '- Washable, cleanable surface designed for sanitization and repeated use' : ''}
+${sustainability.reusability.depositReturnScheme ? '- Include deposit-return scheme marking/barcode area visible for circular economy participation' : ''}
+- Reinforced corners and edges visible for multiple handling cycles
+- Reusable packaging appearance with premium durability`);
+  }
+
+  // Material section
+  if (sustainability.ecoComposition.recycledContentPercentage > 0 || sustainability.ecoComposition.monomaterialDesign ||
+    sustainability.ecoComposition.noBPA || sustainability.ecoComposition.noPFAS ||
+    sustainability.ecoComposition.bioBased || sustainability.ecoComposition.lightweighting) {
+    sections.push(`
+MATERIAL & ECO-COMPOSITION:
+${sustainability.ecoComposition.recycledContentPercentage > 0 ? `- Recycled content: ${sustainability.ecoComposition.recycledContentPercentage}% (visible quality despite recycled material)` : ''}
+${sustainability.ecoComposition.monomaterialDesign ? '- Monomaterial design (single material type visible for easy recycling, no mixed materials)' : ''}
+${sustainability.ecoComposition.noBPA ? '- BPA-free formulation (no chemical warning labels visible)' : ''}
+${sustainability.ecoComposition.noPFAS ? '- PFAS-free eco-friendly material (no harmful forever chemicals)' : ''}
+${sustainability.ecoComposition.bioBased ? '- Bio-based materials appearance (plant-origin materials, natural aesthetic visual cues)' : ''}
+${sustainability.ecoComposition.lightweighting ? '- Minimalist material usage without compromising structural integrity or premium feel' : ''}
+- Material sustainability transparency: shows recyclability potential and eco-friendly credentials`);
+  }
+
+  return sections.join('\n');
+}
+
 // Advanced prompt engineering function
 export function generateAdvancedPrompt(formData: PackageFormData): string {
   const style = STYLE_TEMPLATES[formData.productStyle as keyof typeof STYLE_TEMPLATES];
@@ -90,7 +167,7 @@ export function generateAdvancedPrompt(formData: PackageFormData): string {
   // Extract color name from hex
   const colorName = hexToColorName(formData.color);
 
-  const prompt = `
+  let prompt = `
 Professional product packaging design photograph, studio lighting, commercial quality:
 
 ${style.prefix} ${packageSpec.structure}.
@@ -117,10 +194,10 @@ TECHNICAL REQUIREMENTS:
 - Sharp focus on packaging details
 
 VISUAL ELEMENTS:
-${formData.illustrationDescription ? 
-  `- Custom illustration: ${formData.illustrationDescription}` : 
-  '- Complementary graphics that enhance brand identity'
-}
+${formData.illustrationDescription ?
+      `- Custom illustration: ${formData.illustrationDescription}` :
+      '- Complementary graphics that enhance brand identity'
+    }
 - Typography hierarchy: Brand name most prominent, product name secondary
 - ${theme.mood} overall mood and feeling
 - Premium material appearance with realistic textures
@@ -131,7 +208,14 @@ COMPOSITION:
 - Professional commercial photography style
 - Consistent with high-end retail presentation
 
-Style keywords: ${style.aesthetics}, ${theme.mood}, commercial photography, product design, packaging design, ${colorName} accent, ${formData.productStyle} aesthetic
+Style keywords: ${style.aesthetics}, ${theme.mood}, commercial photography, product design, packaging design, ${colorName} accent, ${formData.productStyle} aesthetic`;
+
+  // Add sustainability section if provided
+  if (formData.sustainability) {
+    prompt += '\n' + generateSustainabilityPrompt(formData.sustainability);
+  }
+
+  prompt += `
 
 Negative prompt: blurry, low quality, amateur photography, distorted proportions, poor lighting, cluttered background, illegible text
 `.trim();
@@ -163,7 +247,7 @@ function hexToColorName(hex: string): string {
   if (r > 150 && g > 150) return 'yellow';
   if (r > 150 && b > 150) return 'purple';
   if (g > 150 && b > 150) return 'cyan';
-  
+
   return 'neutral';
 }
 
@@ -191,7 +275,7 @@ export function validateAndEnhancePrompt(prompt: string): string {
   ];
 
   // Check if prompt has quality indicators
-  const hasQualityTerms = qualityEnhancers.some(term => 
+  const hasQualityTerms = qualityEnhancers.some(term =>
     prompt.toLowerCase().includes(term.toLowerCase())
   );
 

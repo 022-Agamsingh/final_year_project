@@ -1,24 +1,22 @@
 import { NextResponse, NextRequest } from "next/server";
-import { Runware } from "@runware/sdk-js";
-import { 
-  generateAdvancedPrompt, 
-  generateNegativePrompt, 
+import {
+  generateAdvancedPrompt,
+  generateNegativePrompt,
   validateAndEnhancePrompt,
-  getStyleSpecificParameters,
-  type PackageFormData 
+  type PackageFormData
 } from "@/lib/promptEngineering";
+import {
+  generateFromOpenRouter,
+  extractOpenRouterImageURL,
+  OPENROUTER_MODELS,
+} from "@/lib/openrouterService";
 
 export const POST = async (req: NextRequest) => {
   const requestData = await req.json();
   const { customPrompt, advancedSettings, ...formData } = requestData;
-  
+
   console.log("Received form data:", formData);
-  console.log("Custom prompt:", customPrompt);
   console.log("Advanced settings:", advancedSettings);
-  
-  const runware = new Runware({
-    apiKey: process.env.RUNWARE_API_KEY ?? "",
-  });
 
   // Use custom prompt if provided, otherwise generate advanced prompt
   let finalPrompt: string;
@@ -32,51 +30,93 @@ export const POST = async (req: NextRequest) => {
   const negativePrompt = generateNegativePrompt();
 
   console.log("Final prompt:", finalPrompt);
-  console.log("Negative prompt:", negativePrompt);
+  console.log("Using model:", advancedSettings?.model || "stabilityai/stable-diffusion-3.5-large");
 
-  // Calculate dimensions based on aspect ratio
-  const getDimensions = (aspectRatio: string, quality: string) => {
-    const baseSize = quality === "high" ? 768 : quality === "ultra" ? 1024 : 512;
-    
-    switch (aspectRatio) {
-      case "1:1":
-        return { width: baseSize, height: baseSize };
-      case "4:3":
-        return { width: Math.round(baseSize * 1.33), height: baseSize };
-      case "3:4":
-        return { width: baseSize, height: Math.round(baseSize * 1.33) };
-      case "16:9":
-        return { width: Math.round(baseSize * 1.78), height: baseSize };
-      case "9:16":
-        return { width: baseSize, height: Math.round(baseSize * 1.78) };
-      default:
-        return { width: baseSize, height: baseSize };
-    }
-  };
-
-  const dimensions = getDimensions(
-    advancedSettings?.aspectRatio || "1:1",
-    advancedSettings?.quality || "standard"
-  );
+  const selectedModel = advancedSettings?.model || "stabilityai/stable-diffusion-3.5-large";
+  const isRunwareModel = selectedModel.startsWith("runware:");
 
   try {
-    const response = await runware.requestImages({
-      positivePrompt: finalPrompt,
-      negativePrompt: negativePrompt,
-      model: advancedSettings?.model || "runware:100@1",
-      width: dimensions.width,
-      height: dimensions.height,
-      numberResults: formData.variations === "1N" ? 1 : 4,
-      // Add seed for reproducibility if needed
-      seed: Math.floor(Math.random() * 1000000),
-    });
-    
-    console.log("Runware response:", response);
-    return NextResponse.json(response);
+    if (isRunwareModel) {
+      // Use Runware SDK for Runware models
+      console.log(`Generating with Runware model: ${selectedModel}`);
+      const { Runware } = await import("@runware/sdk-js");
+      const runware = new Runware({
+        apiKey: process.env.RUNWARE_API_KEY ?? "",
+      });
+
+      const response = await runware.requestImages({
+        positivePrompt: finalPrompt,
+        negativePrompt: negativePrompt,
+        model: selectedModel,
+        width: 512,
+        height: 512,
+        numberResults: formData.variations === "1N" ? 1 : 4,
+        seed: Math.floor(Math.random() * 1000000),
+      });
+
+      console.log("Runware response:", response);
+      return NextResponse.json({
+        images: response?.images?.map((img: any) => ({ imageURL: img.imageURL || img })) || [],
+        success: true,
+        model: selectedModel,
+      });
+    } else {
+      // Use OpenRouter for all other models
+      console.log(`Generating with OpenRouter model: ${selectedModel}`);
+
+      const openrouterResponse = await generateFromOpenRouter(
+        finalPrompt,
+        selectedModel,
+        {
+          negativePrompt,
+          aspectRatio: advancedSettings?.aspectRatio || "1:1",
+          quality: advancedSettings?.quality || "standard",
+          creativity: advancedSettings?.creativity || 7,
+          styleStrength: advancedSettings?.styleStrength || 8,
+          imageCount: formData.variations === "1N" ? 1 : 4,
+        }
+      );
+
+      console.log("OpenRouter response:", openrouterResponse);
+
+      // Extract image URL from response
+      const imageURL = extractOpenRouterImageURL(openrouterResponse);
+
+      if (imageURL) {
+        return NextResponse.json({
+          images: [imageURL],
+          success: true,
+          model: selectedModel,
+        });
+      }
+
+      // Check for errors
+      if (openrouterResponse.error?.message) {
+        console.error(`OpenRouter error: ${openrouterResponse.error.message}`);
+        return NextResponse.json(
+          {
+            error: openrouterResponse.error.message,
+            model: selectedModel,
+          },
+          { status: 500 }
+        );
+      }
+
+      return NextResponse.json(
+        {
+          error: "No image URL received from OpenRouter",
+          model: selectedModel,
+        },
+        { status: 500 }
+      );
+    }
   } catch (error) {
     console.error("Error generating images:", error);
     return NextResponse.json(
-      { error: "Failed to generate images", details: error }, 
+      {
+        error: "Failed to generate images",
+        details: error instanceof Error ? error.message : String(error),
+      },
       { status: 500 }
     );
   }

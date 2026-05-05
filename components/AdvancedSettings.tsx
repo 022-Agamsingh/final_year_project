@@ -3,11 +3,12 @@
 import { useState } from "react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
 import { Settings, RotateCcw } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { OPENROUTER_MODELS } from "@/lib/openrouterService";
 
 interface AdvancedSettingsProps {
   onSettingsChange: (settings: AdvancedSettings) => void;
@@ -23,7 +24,7 @@ export interface AdvancedSettings {
 }
 
 const defaultSettings: AdvancedSettings = {
-  model: "runware:100@1",
+  model: "stabilityai/stable-diffusion-3.5-large",
   aspectRatio: "1:1",
   quality: "standard",
   creativity: 7,
@@ -31,9 +32,24 @@ const defaultSettings: AdvancedSettings = {
   imageCount: 1
 };
 
+// Group models by category for better UI
+const groupModelsByCategory = () => {
+  const grouped: { [key: string]: [string, typeof OPENROUTER_MODELS[keyof typeof OPENROUTER_MODELS]][] } = {};
+
+  Object.entries(OPENROUTER_MODELS).forEach(([key, value]) => {
+    if (!grouped[value.category]) {
+      grouped[value.category] = [];
+    }
+    grouped[value.category].push([key, value]);
+  });
+
+  return grouped;
+};
+
 export default function AdvancedSettings({ onSettingsChange }: AdvancedSettingsProps) {
   const [settings, setSettings] = useState<AdvancedSettings>(defaultSettings);
   const [isOpen, setIsOpen] = useState(false);
+  const modelsByCategory = groupModelsByCategory();
 
   const handleSettingChange = (key: keyof AdvancedSettings, value: any) => {
     const newSettings = { ...settings, [key]: value };
@@ -67,7 +83,7 @@ export default function AdvancedSettings({ onSettingsChange }: AdvancedSettingsP
           <CardContent className="space-y-4">
             {/* Model Selection */}
             <div className="space-y-2">
-              <Label className="text-sm">AI Model</Label>
+              <Label className="text-sm">AI Model Provider</Label>
               <Select
                 value={settings.model}
                 onValueChange={(value) => handleSettingChange("model", value)}
@@ -76,9 +92,19 @@ export default function AdvancedSettings({ onSettingsChange }: AdvancedSettingsP
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="runware:100@1">Runware Standard</SelectItem>
-                  <SelectItem value="runware:101@1">Runware Pro</SelectItem>
-                  <SelectItem value="runware:102@1">Runware Ultra</SelectItem>
+                  {Object.entries(modelsByCategory).map(([category, models]) => (
+                    <SelectGroup key={category}>
+                      <SelectLabel className="text-xs font-semibold text-gray-600">{category}</SelectLabel>
+                      {models.map(([modelId, modelInfo]) => (
+                        <SelectItem key={modelId} value={modelId}>
+                          <div className="flex flex-col">
+                            <span className="font-medium">{modelInfo.label}</span>
+                            <span className="text-xs text-gray-500">{modelInfo.description}</span>
+                          </div>
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  ))}
                 </SelectContent>
               </Select>
             </div>

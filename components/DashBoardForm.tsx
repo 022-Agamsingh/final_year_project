@@ -9,6 +9,7 @@ import { ProductInfoSection } from "./form/ProductInfoSection";
 import { PackageDetailsSection } from "./form/PackageDetailsSection";
 import { ThemeColorSection } from "./form/ThemeColorSection";
 import { VariationsSection } from "./form/VariationsSection";
+import { SustainabilitySection, type SustainabilityParameters } from "./form/SustainabilitySection";
 import PromptPreview from "./PromptPreview";
 import AdvancedSettings, { type AdvancedSettings as AdvancedSettingsType } from "./AdvancedSettings";
 import StylePresets from "./StylePresets";
@@ -35,6 +36,29 @@ export default function DashBoardForm({
     color: "#c7b4b2",
     illustrationDescription: "",
     variations: "1N",
+    sustainability: {
+      wasteClassification: {
+        wetWasteMark: false,
+        dryWasteMark: false,
+        hazardousWasteMark: false,
+        compostableCertification: false,
+        resinCode: "none",
+      },
+      reusability: {
+        useCycles: 3,
+        hasRefillMechanism: false,
+        washableSurface: false,
+        depositReturnScheme: false,
+      },
+      ecoComposition: {
+        recycledContentPercentage: 50,
+        monomaterialDesign: false,
+        noBPA: false,
+        noPFAS: false,
+        bioBased: false,
+        lightweighting: false,
+      },
+    },
   });
 
   const [customPrompt, setCustomPrompt] = useState<string>("");
@@ -49,6 +73,10 @@ export default function DashBoardForm({
 
   const handleFormChange = (field: keyof PackageFormData, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
+  };
+
+  const handleSustainabilityChange = (sustainability: SustainabilityParameters) => {
+    setFormData((prev) => ({ ...prev, sustainability }));
   };
 
   const handlePromptUpdate = (prompt: string) => {
@@ -114,6 +142,16 @@ export default function DashBoardForm({
 
       <Separator />
 
+      {/* Sustainability Parameters */}
+      {formData.sustainability && (
+        <SustainabilitySection
+          sustainability={formData.sustainability}
+          onChange={handleSustainabilityChange}
+        />
+      )}
+
+      <Separator />
+
       <VariationsSection
         variations={formData.variations}
         onSelect={(value) => handleFormChange("variations", value)}
@@ -139,11 +177,26 @@ export default function DashBoardForm({
               advancedSettings
             };
             const response = await axios.post("/api/generate", requestData);
-            // Assume response.data is the array of image objects
-            onImagesGenerated(response.data.slice(0, 4));
+            
+            // Handle both Runware and Bytez response formats
+            let images: { imageURL: string }[] = [];
+            
+            if (response.data.images) {
+              // Bytez format
+              images = response.data.images.map((url: string) => ({ imageURL: url }));
+            } else if (Array.isArray(response.data)) {
+              // Runware format (array)
+              images = response.data;
+            } else if (response.data.data && Array.isArray(response.data.data)) {
+              // Alternative Runware format
+              images = response.data.data;
+            }
+            
+            onImagesGenerated(images.slice(0, 4));
           } catch (error) {
             console.error("Error generating images:", error);
             // Handle error - maybe show a toast or alert
+            alert("Failed to generate images. Please check the console for details.");
           } finally {
             onStartGenerating(false);
           }
